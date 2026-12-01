@@ -24,4 +24,6 @@
 
    https://github.com/AICodexProjects/nexacrm-rag-support-bot/blob/main/4.png?raw=true
 
+   https://github.com/AICodexProjects/nexacrm-rag-support-bot/blob/main/2.png?raw=true
+
    
