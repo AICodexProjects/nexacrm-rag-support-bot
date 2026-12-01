@@ -5,7 +5,7 @@ import re
 import numpy as np
 from sentence_transformers import SentenceTransformer
 from openai import OpenAI
-from rank_bm25 import BM25Okapi # 🆕 PRO: Импорт BM25
+from rank_bm25 import BM25Okapi
 
 # --- НАСТРОЙКИ ---
 DEFAULT_API_KEY = "" 
@@ -35,7 +35,6 @@ def save_chunk(chunk_text, chunk_idx, filename):
     chunk_id = f"{filename}_chunk_{chunk_idx}"
     source = filename.replace(".md", "").upper()
     embedding = embedder.encode(chunk_text).tolist()
-    # 🆕 PRO: Можно добавить метаданные section и version, если они есть в тексте
     collection.add(
         ids=[chunk_id],
         embeddings=[embedding],
@@ -81,10 +80,9 @@ def load_and_chunk_documents():
 
 load_and_chunk_documents()
 
-# 🆕 PRO: Инициализация BM25 индекса на основе данных из Chroma
+# 3. Инициализация BM25 индекса на основе данных из Chroma
 @st.cache_resource
 def init_bm25_index():
-    # Достаем все документы и их ID из Chroma
     all_data = collection.get()
     if not all_data['documents']:
         return None, [], [], []
@@ -93,46 +91,39 @@ def init_bm25_index():
     metadatas = all_data['metadatas']
     ids = all_data['ids']
     
-    # Токенизация для BM25 (простая очистка от знаков препинания и приведение к нижнему регистру)
     tokenized_corpus = [re.findall(r'\w+', doc.lower()) for doc in docs]
     bm25 = BM25Okapi(tokenized_corpus)
     return bm25, docs, metadatas, ids
 
 bm25, all_docs, all_metadatas, all_ids = init_bm25_index()
 
-# 🆕 PRO: Функция гибридного поиска (Vector + BM25 + RRF)
+# 4. Функция гибридного поиска (Vector + BM25 + RRF)
 def hybrid_search(query, top_k=3):
     if not bm25:
         return [], [], []
 
-    # 1. Векторный поиск (Vector)
+    # Векторный поиск
     query_embedding = embedder.encode(query).tolist()
     vector_results = collection.query(query_embeddings=[query_embedding], n_results=5)
     vector_ids = vector_results['ids'][0]
     
-    # 2. Поиск по ключевым словам (BM25)
+    # Поиск по ключевым словам (BM25)
     tokenized_query = re.findall(r'\w+', query.lower())
     bm25_scores = bm25.get_scores(tokenized_query)
-    # Получаем индексы топ-5 результатов
     top_n_bm25_idx = np.argsort(bm25_scores)[::-1][:5]
-    bm25_ids = [all_ids[i] for i in top_n_bm25_idx if bm25_scores[i] > 0] # Берем только те, где есть совпадения
+    bm25_ids = [all_ids[i] for i in top_n_bm25_idx if bm25_scores[i] > 0]
 
-    # 3. Reciprocal Rank Fusion (RRF)
-    # Формула: score = 1 / (k + rank). k обычно = 60
+    # RRF (Reciprocal Rank Fusion)
     rrf_scores = {}
     k = 60
-    
     for rank, doc_id in enumerate(vector_ids):
         rrf_scores[doc_id] = rrf_scores.get(doc_id, 0) + (1 / (k + rank + 1))
-        
     for rank, doc_id in enumerate(bm25_ids):
         rrf_scores[doc_id] = rrf_scores.get(doc_id, 0) + (1 / (k + rank + 1))
         
-    # Сортируем по убыванию RRF-скора и берем top_k
     sorted_final_ids = sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True)[:top_k]
     final_ids = [item[0] for item in sorted_final_ids]
 
-    # Собираем финальные документы для LLM
     final_docs = []
     final_meta = []
     for f_id in final_ids:
@@ -140,12 +131,10 @@ def hybrid_search(query, top_k=3):
         final_docs.append(all_docs[idx])
         final_meta.append(all_metadatas[idx])
         
-    # Для диагностики возвращаем то, что нашли каналы
     vector_debug = [{"id": vid, "text": all_docs[all_ids.index(vid)]} for vid in vector_ids]
     bm25_debug = [{"id": bid, "text": all_docs[all_ids.index(bid)]} for bid in bm25_ids]
 
     return final_docs, final_meta, (vector_debug, bm25_debug)
-
 
 # --- ИНТЕРФЕЙС ---
 with st.sidebar:
@@ -183,7 +172,6 @@ if prompt := st.chat_input("Задайте вопрос по работе NexaCR
     with st.chat_message("assistant"):
         with st.spinner("Выполняю гибридный поиск (BM25 + Векторы)..."):
             
-            # 🆕 PRO: Вызов гибридного поиска
             retrieved_chunks, retrieved_metas, debug_info = hybrid_search(prompt, top_k=3)
             
             if retrieved_chunks:
@@ -226,23 +214,19 @@ if prompt := st.chat_input("Задайте вопрос по работе NexaCR
             if sources_str:
                 st.caption(f"📚 Источники: {sources_str}")
             
-            # 🆕 PRO: Блок диагностики с вкладками
             with st.expander("🛠️ Диагностика поиска (PRO)"):
                 if retrieved_chunks:
                     vector_debug, bm25_debug = debug_info
-                    
                     tab1, tab2, tab3 = st.tabs(["🎯 Итоговый контекст LLM", "🧠 Векторный поиск", "🔤 BM25 (Ключевые слова)"])
                     
                     with tab1:
                         st.write("Эти фрагменты были отправлены в нейросеть после объединения (RRF):")
                         for i, chunk in enumerate(retrieved_chunks):
                             st.info(f"**Фрагмент {i+1}:**\n{chunk}")
-                            
                     with tab2:
                         st.write("Что нашла семантическая модель:")
                         for item in vector_debug:
                             st.text_area("Фрагмент", item['text'], height=100, key=f"v_{item['id']}")
-                            
                     with tab3:
                         st.write("Что нашел поиск по точным совпадениям (BM25):")
                         for item in bm25_debug:
