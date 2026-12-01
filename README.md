@@ -22,8 +22,7 @@
    ```bash
    git clone https://github.com/AICodexProjects/nexacrm-rag-support-bot.git
 
-   https://github.com/AICodexProjects/nexacrm-rag-support-bot/blob/main/4.png?raw=true
+ ##  Скриншоты
 
-   https://github.com/AICodexProjects/nexacrm-rag-support-bot/blob/main/2.png?raw=true
-
+![Интерфейс бота](2.png)
    
