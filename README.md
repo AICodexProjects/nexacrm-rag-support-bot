@@ -21,3 +21,7 @@
 1. Клонируйте репозиторий:
    ```bash
    git clone https://github.com/AICodexProjects/nexacrm-rag-support-bot.git
+
+   https://github.com/AICodexProjects/nexacrm-rag-support-bot/blob/main/4.png?raw=true
+
+   
